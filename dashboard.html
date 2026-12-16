@@ -1,0 +1,780 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BBPL Borewell Flow Monitor</title>
+<style>
+/* Roles first, values in one place (light + dark selected, not flipped). */
+:root {
+  color-scheme: light;
+  --page:           #f9f9f9;
+  --surface-1:      #ffffff;
+  --text-primary:   #191919;
+  --text-secondary: #666666;
+  --grid:           #e7e7e7;
+  --axis:           #c2c2c2;
+  --border:         rgba(11,11,11,0.10);
+  --wash:           rgba(11,11,11,0.04);
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --good: #0aac23; --critical: #dc3c3d; --neutral: #9c9c9c;
+  --accent: #257de0; --danger-text: #c0282a;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --grid: #303030; --axis: #474747;
+    --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --neutral: #7a7a7a; --accent: #338ced; --danger-text: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface-1: #191919;
+  --text-primary: #efefef; --text-secondary: #9c9c9c;
+  --grid: #303030; --axis: #474747;
+  --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+  --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+  --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+  --neutral: #7a7a7a; --accent: #338ced; --danger-text: #eb6263;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--page); color: var(--text-primary);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1400px; margin: 0 auto; padding: 20px 24px 40px; }
+
+header {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+header h1 { font-size: 20px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+.sub { color: var(--text-secondary); font-size: 13px; }
+.spacer { flex: 1; }
+.conn { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); }
+.conn i { width: 8px; height: 8px; border-radius: 50%; background: var(--neutral); }
+.conn.ok i { background: var(--good); }
+.conn.bad i { background: var(--critical); }
+
+button, input, select {
+  font: inherit; color: var(--text-primary); background: var(--surface-1);
+  border: 1px solid var(--border); border-radius: 8px; padding: 6px 12px;
+}
+button { cursor: pointer; }
+button:hover { background: var(--wash); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { filter: brightness(1.08); }
+button.danger { color: var(--danger-text); }
+button:focus-visible, svg:focus-visible, summary:focus-visible, input:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+/* Filter row: one row, above everything it scopes. */
+.filters { display: flex; gap: 12px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--surface-1); }
+.seg button { border: 0; border-radius: 0; padding: 6px 14px; }
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button[aria-pressed="true"] { font-weight: 650; background: var(--wash); }
+.seg button[aria-pressed="true"]::before { content: "\2713\00a0"; }
+
+.card {
+  background: var(--surface-1); border: 1px solid var(--border);
+  border-radius: 12px; padding: 16px;
+}
+
+/* Group sections */
+.group { margin-top: 24px; }
+.group-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
+.group-head h2 { font-size: 18px; margin: 0; font-weight: 650; }
+.chips { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12px;
+  border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; background: var(--surface-1);
+}
+.chip .ic, .pill .ic { font-size: 10px; line-height: 1; }
+
+.grid-meters { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; margin-bottom: 12px; }
+.meter-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.meter-head .name { font-weight: 650; }
+.key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; flex: none; }
+.pill {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
+  border: 1px solid var(--border); border-radius: 999px; padding: 2px 9px; font-size: 12px;
+}
+.label { color: var(--text-secondary); font-size: 12px; }
+.hero { font-size: 30px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.15; }
+.hero small, .vol small { font-size: 13px; font-weight: 500; color: var(--text-secondary); margin-left: 4px; }
+.vol { font-size: 18px; font-weight: 600; margin-top: 2px; }
+.meta { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-secondary); display: grid; gap: 2px; }
+.meta b { color: var(--text-primary); font-weight: 600; }
+
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 12px; }
+.chart-card h3, .tbl-card h2 { font-size: 15px; margin: 0 0 2px; font-weight: 650; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0 4px; font-size: 12px; color: var(--text-secondary); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.chart-wrap { position: relative; }
+.chart-wrap.loading svg { opacity: 0.45; transition: opacity .2s; }
+svg.chart { display: block; width: 100%; height: 240px; }
+svg.chart text { fill: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-secondary); pointer-events: none; }
+.empty-group { color: var(--text-secondary); padding: 20px; text-align: center; }
+
+.tip {
+  position: absolute; pointer-events: none; z-index: 5; min-width: 150px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0,0,0,.14); padding: 8px 10px; font-size: 12px; display: none;
+}
+.tip .t { color: var(--text-secondary); margin-bottom: 4px; }
+.tip .row { display: flex; align-items: center; gap: 8px; }
+.tip .row b { font-variant-numeric: tabular-nums; min-width: 64px; }
+.tip .row span { color: var(--text-secondary); }
+
+details { margin-top: 8px; font-size: 12px; }
+summary { cursor: pointer; color: var(--text-secondary); }
+
+.tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 12px; margin-top: 32px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-secondary); font-weight: 600; font-size: 12px; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.scroll { overflow: auto; max-height: 340px; margin-top: 8px; }
+.muted { color: var(--text-secondary); }
+footer { margin-top: 20px; font-size: 12px; color: var(--text-secondary); }
+code { background: var(--wash); padding: 1px 5px; border-radius: 4px; }
+
+/* Manage groups dialog */
+dialog {
+  border: 1px solid var(--border); border-radius: 14px; padding: 0; width: min(720px, 94vw);
+  background: var(--surface-1); color: var(--text-primary); box-shadow: 0 20px 60px rgba(0,0,0,.3);
+}
+dialog::backdrop { background: rgba(0,0,0,.45); }
+.dlg-head, .dlg-foot { display: flex; align-items: center; gap: 10px; padding: 14px 18px; }
+.dlg-head { border-bottom: 1px solid var(--border); }
+.dlg-head h2 { margin: 0; font-size: 17px; }
+.dlg-foot { border-top: 1px solid var(--border); justify-content: flex-end; }
+.dlg-body { padding: 14px 18px; max-height: 70vh; overflow: auto; display: grid; gap: 18px; }
+.dlg-body h3 { margin: 0 0 6px; font-size: 14px; }
+.grp-row { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+.grp-row input { flex: 1; }
+.alloc { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 8px; }
+.alloc label { display: flex; align-items: center; gap: 8px; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.alloc label span { flex: 1; font-weight: 600; }
+.alloc select { padding: 4px 8px; }
+.err { color: var(--danger-text); font-size: 13px; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>BBPL Borewell Flow Monitor</h1>
+      <div class="sub" id="updated">Connecting…</div>
+    </div>
+    <div class="spacer"></div>
+    <span class="conn" id="conn"><i></i><span>Connecting</span></span>
+    <button id="manage" type="button">Manage groups</button>
+    <button id="theme" type="button" title="Switch light / dark theme">Theme: Auto</button>
+  </header>
+
+  <div class="filters" role="group" aria-label="Time range">
+    <div class="seg" id="ranges">
+      <button type="button" data-range="900">15 min</button>
+      <button type="button" data-range="3600">1 h</button>
+      <button type="button" data-range="21600">6 h</button>
+      <button type="button" data-range="86400">24 h</button>
+      <button type="button" data-range="604800">7 days</button>
+    </div>
+    <span class="sub">Times in IST · refreshes every 3 s</span>
+  </div>
+
+  <div id="groups"></div>
+
+  <section class="tables">
+    <div class="card tbl-card">
+      <h2>Interlock limits</h2>
+      <div class="sub">Latest change received from the WT32 per flowmeter. 0 = check off.</div>
+      <div class="scroll" id="limits"></div>
+    </div>
+    <div class="card tbl-card">
+      <h2>Limit change audit log</h2>
+      <div class="sub">Every confirmed change, newest first</div>
+      <div class="scroll" id="audit"></div>
+    </div>
+  </section>
+
+  <footer>
+    API: <code>POST /api/flow</code> · <code>POST/GET /api/limits</code> on port 5000 ·
+    on this port <code>GET /api/dashboard?range=3600</code> ·
+    <code>GET/POST /api/groups</code> · <code>PUT/DELETE /api/groups/&lt;id&gt;</code>
+  </footer>
+</main>
+
+<dialog id="dlg" aria-labelledby="dlg-title">
+  <div class="dlg-head"><h2 id="dlg-title">Manage groups</h2><div class="spacer"></div>
+    <button type="button" id="dlg-close" aria-label="Close">✕</button></div>
+  <div class="dlg-body">
+    <div>
+      <h3>Groups</h3>
+      <div id="dlg-groups"></div>
+      <div class="grp-row"><input id="new-group" placeholder="New group name" maxlength="40">
+        <button type="button" id="add-group">Add group</button></div>
+    </div>
+    <div>
+      <h3>Allocate flowmeters</h3>
+      <div class="sub" style="margin-bottom:8px">A flowmeter belongs to one group. Up to 8 per group.</div>
+      <div class="alloc" id="dlg-alloc"></div>
+      <div class="grp-row" style="margin-top:8px">
+        <input id="new-fm" type="number" min="1" max="255" placeholder="Add flowmeter ID (1-255)" style="max-width:240px">
+        <button type="button" id="add-fm">Add flowmeter</button></div>
+    </div>
+    <div class="err" id="dlg-err" role="alert"></div>
+  </div>
+  <div class="dlg-foot">
+    <button type="button" id="dlg-cancel">Cancel</button>
+    <button type="button" class="primary" id="dlg-save">Save</button>
+  </div>
+</dialog>
+
+<script>
+"use strict";
+const SVGNS = "http://www.w3.org/2000/svg";
+const POLL_MS = 3000;
+const MAX_GROUP = 8;
+let range = Number(localStorage.getItem("bbpl-range")) || 3600;
+let data = null;
+let layoutSig = "";
+const charts = {};               // chart key -> { hoverT }
+
+// ---------- formatting (IST everywhere) ----------
+const fmtTime = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
+const fmtTimeS = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const fmtDay = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short" });
+const fmtFull = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const num = (v, d = 2) => v == null || !isFinite(v) ? "—" :
+  Number(v).toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
+function ago(s) {
+  if (s < 60) return Math.round(s) + " s ago";
+  if (s < 3600) return Math.round(s / 60) + " min ago";
+  return Math.round(s / 3600) + " h ago";
+}
+function el(tag, attrs, text) {
+  const e = document.createElement(tag);
+  if (attrs) for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function sv(tag, attrs) {
+  const e = document.createElementNS(SVGNS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  return e;
+}
+// Colour follows the flowmeter's fixed slot in its group, not its rank.
+const slotColor = slot => `var(--series-${slot + 1})`;
+
+// ---------- theme ----------
+const themeBtn = document.getElementById("theme");
+function applyTheme(t) {
+  if (t === "auto") document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme", t);
+  themeBtn.textContent = "Theme: " + t[0].toUpperCase() + t.slice(1);
+  localStorage.setItem("bbpl-theme", t);
+}
+themeBtn.onclick = () => {
+  const order = ["auto", "light", "dark"];
+  const cur = localStorage.getItem("bbpl-theme") || "auto";
+  applyTheme(order[(order.indexOf(cur) + 1) % 3]);
+  if (data) render();
+};
+applyTheme(localStorage.getItem("bbpl-theme") || "auto");
+
+// ---------- range filter ----------
+const rangeBtns = document.querySelectorAll("#ranges button");
+function markRange() {
+  rangeBtns.forEach(b => b.setAttribute("aria-pressed", String(Number(b.dataset.range) === range)));
+}
+rangeBtns.forEach(b => b.onclick = () => {
+  range = Number(b.dataset.range);
+  localStorage.setItem("bbpl-range", range);
+  markRange();
+  document.querySelectorAll(".chart-wrap").forEach(w => w.classList.add("loading"));
+  load();
+});
+markRange();
+
+// ---------- status ----------
+const STATUS = {
+  over:    { label: "Over limit", icon: "▲", col: "var(--critical)" },
+  normal:  { label: "Normal",     icon: "●", col: "var(--good)" },
+  offline: { label: "Offline",    icon: "○", col: "var(--neutral)" },
+  nodata:  { label: "No data",    icon: "○", col: "var(--neutral)" },
+};
+function meterStatus(live, lim) {
+  if (!live) return "nodata";
+  if (live.age_s > data.stale_s) return "offline";
+  if (lim && ((lim.max_flow > 0 && live.flow > lim.max_flow) ||
+              (lim.max_volume > 0 && live.volume > lim.max_volume)))
+    return "over";
+  return "normal";
+}
+const limitText = (v, unit) => v == null ? "not recorded" : (v > 0 ? num(v, 1) + " " + unit : "off");
+function statusBadge(cls, key, text) {
+  const st = STATUS[key];
+  const b = el("span", { class: cls });
+  const ic = el("span", { class: "ic", "aria-hidden": "true" }, st.icon); ic.style.color = st.col;
+  b.append(ic, el("span", null, text || st.label));
+  return b;
+}
+
+// ---------- groups -> sections ----------
+function sections() {
+  const list = data.groups.map(g => ({ key: "g" + g.id, name: g.name, ids: g.flowmeters }));
+  const grouped = new Set(data.groups.flatMap(g => g.flowmeters));
+  const loose = data.live.map(m => m.id).filter(id => !grouped.has(id)).sort((a, b) => a - b);
+  // Flowmeters sending data but not in any group stay visible (8 per section).
+  for (let i = 0; i < loose.length; i += MAX_GROUP)
+    list.push({ key: "u" + i, name: "Not in a group", ids: loose.slice(i, i + MAX_GROUP), loose: true });
+  return list;
+}
+
+function buildLayout(secs) {
+  const root = document.getElementById("groups");
+  root.textContent = "";
+  if (!secs.length) {
+    root.append(el("div", { class: "card empty-group" },
+      "No groups yet. Use “Manage groups” to create one and allocate flowmeters."));
+    return;
+  }
+  secs.forEach(sec => {
+    const s = el("section", { class: "group", id: "sec-" + sec.key, "aria-label": sec.name });
+    const head = el("div", { class: "group-head" });
+    head.append(el("h2", null, sec.name),
+                el("span", { class: "sub" }, sec.ids.length
+                  ? sec.ids.length + " flowmeter" + (sec.ids.length > 1 ? "s" : "") + " · FM " + sec.ids.join(", ")
+                  : "no flowmeters allocated"),
+                el("div", { class: "chips", id: "chips-" + sec.key }));
+    s.append(head);
+    if (!sec.ids.length) {
+      s.append(el("div", { class: "card empty-group" }, "Allocate flowmeters to this group in “Manage groups”."));
+      root.append(s);
+      return;
+    }
+    s.append(el("div", { class: "grid-meters", id: "cards-" + sec.key }));
+    const charts = el("div", { class: "charts" });
+    [["flow", "Flow rate", "m³/h, average per interval"],
+     ["volume", "Volume (totalizer)", "m³, reading at end of interval"]].forEach(([k, title, sub]) => {
+      const c = el("div", { class: "card chart-card" });
+      const det = el("details");
+      det.append(el("summary", null, "Show data table"), el("div", { class: "scroll", id: `table-${sec.key}-${k}` }));
+      c.append(el("h3", null, title), el("div", { class: "sub" }, sub),
+               el("div", { class: "legend", id: `legend-${sec.key}-${k}` }),
+               el("div", { class: "chart-wrap", id: `wrap-${sec.key}-${k}` }), det);
+      charts.append(c);
+    });
+    s.append(charts);
+    root.append(s);
+  });
+}
+
+function renderSection(sec, live, lims) {
+  const counts = { normal: 0, over: 0, offline: 0, nodata: 0 };
+  const cards = document.getElementById("cards-" + sec.key);
+  if (cards) cards.textContent = "";
+  sec.ids.forEach((id, slot) => {
+    const m = live[id], lim = lims[id];
+    const stKey = meterStatus(m, lim);
+    counts[stKey]++;
+
+    const card = el("article", { class: "card", "aria-label": "Flowmeter " + id });
+    const head = el("div", { class: "meter-head" });
+    const key = el("span", { class: "key" }); key.style.background = slotColor(slot);
+    head.append(key, el("span", { class: "name" }, "Flowmeter " + id), statusBadge("pill", stKey));
+
+    const online = stKey === "normal" || stKey === "over";
+    const flow = el("div", { class: "hero" }, online ? num(m.flow) : "—");
+    flow.append(el("small", null, "m³/h"));
+    const vol = el("div", { class: "vol" }, m ? num(m.volume) : "—");
+    vol.append(el("small", null, "m³"));
+
+    const meta = el("div", { class: "meta" });
+    const line = (label, val) => { const d = el("div", null, label + " "); d.append(el("b", null, val)); return d; };
+    meta.append(
+      line("Peak flow limit", lim ? limitText(lim.max_flow, "m³/h") : "not recorded"),
+      line("Max volume limit", lim ? limitText(lim.max_volume, "m³") : "not recorded"),
+      line("Last sample", m ? ago(m.age_s) + " · seq " + m.seq : "—"));
+
+    card.append(head, el("div", { class: "label" }, "Flow rate"), flow,
+                el("div", { class: "label", style: "margin-top:6px" }, "Volume"), vol, meta);
+    cards.append(card);
+  });
+
+  const chips = document.getElementById("chips-" + sec.key);
+  chips.textContent = "";
+  [["over", "over limit"], ["normal", "normal"], ["offline", "offline"], ["nodata", "no data"]]
+    .forEach(([k, word]) => { if (counts[k]) chips.append(statusBadge("chip", k, counts[k] + " " + word)); });
+
+  if (sec.ids.length) {
+    renderChart(sec, "flow", 1, "m³/h", 2);
+    renderChart(sec, "volume", 2, "m³", 2);
+  }
+}
+
+// ---------- line chart (one axis, crosshair + tooltip, gaps shown) ----------
+function niceStep(span, n) {
+  const raw = span / n, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  const f = raw / p;
+  return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * p;
+}
+
+function renderChart(sec, key, idx, unit, decimals) {
+  const ck = sec.key + "-" + key;
+  const wrap = document.getElementById("wrap-" + ck);
+  wrap.classList.remove("loading");
+  wrap.textContent = "";
+  const W = Math.max(320, wrap.clientWidth), H = 240;
+  const m = { l: 58, r: 14, t: 10, b: 26 };
+  const pw = W - m.l - m.r, ph = H - m.t - m.b;
+  const t1 = Math.floor(data.server_time), t0 = t1 - data.range_s;
+  const gap = data.bucket_s * 2.5;
+
+  const series = sec.ids.map((id, slot) => ({
+    id, slot, pts: (data.history[String(id)] || []).map(p => [p[0], p[idx]])
+  }));
+  let vmax = 0;
+  series.forEach(s => s.pts.forEach(p => { if (p[1] > vmax) vmax = p[1]; }));
+  const step = niceStep(vmax > 0 ? vmax : 1, 4);
+  const ymax = Math.max(step, Math.ceil(vmax / step) * step);
+  const x = t => m.l + (t - t0) / (t1 - t0) * pw;
+  const y = v => m.t + ph - v / ymax * ph;
+
+  const svg = sv("svg", { class: "chart", viewBox: `0 0 ${W} ${H}`, tabindex: "0", role: "img",
+    "aria-label": sec.name + " " + (key === "flow" ? "flow rate" : "volume") + " chart; use arrow keys to read values" });
+
+  for (let v = 0; v <= ymax + 1e-9; v += step) {
+    svg.append(sv("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v),
+      stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+    const tx = sv("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" });
+    tx.textContent = num(v, step < 1 ? 1 : 0);
+    svg.append(tx);
+  }
+  const tstep = [300, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400]
+    .find(s => (t1 - t0) / s <= 7) || 86400;
+  for (let t = Math.ceil(t0 / tstep) * tstep; t <= t1; t += tstep) {
+    const tx = sv("text", { x: x(t), y: H - 6, "text-anchor": "middle" });
+    tx.textContent = tstep >= 86400 ? fmtDay.format(t * 1000) : fmtTime.format(t * 1000);
+    svg.append(tx);
+  }
+
+  // lines break where data is missing, so outages are visible, not bridged
+  const times = new Set();
+  series.forEach(s => {
+    if (!s.pts.length) return;
+    let d = "", prev = null;
+    s.pts.forEach(p => {
+      times.add(p[0]);
+      d += (prev === null || p[0] - prev > gap ? "M" : "L") + x(p[0]).toFixed(1) + "," + y(p[1]).toFixed(1);
+      prev = p[0];
+    });
+    svg.append(sv("path", { d, fill: "none", stroke: slotColor(s.slot), "stroke-width": 2,
+      "stroke-linejoin": "round", "stroke-linecap": "round" }));
+  });
+  const tlist = [...times].sort((a, b) => a - b);
+
+  wrap.append(svg);
+  if (!tlist.length) wrap.append(el("div", { class: "empty" }, "No data in this time range"));
+
+  // hover layer: crosshair snaps to the nearest interval, one tooltip lists all series
+  const tip = el("div", { class: "tip" });
+  wrap.append(tip);
+  const hover = sv("g", {});
+  svg.append(hover);
+  const state = charts[ck] || (charts[ck] = {});
+
+  function show(t) {
+    hover.textContent = "";
+    if (t == null || !tlist.length) { tip.style.display = "none"; return; }
+    state.hoverT = t;
+    hover.append(sv("line", { x1: x(t), x2: x(t), y1: m.t, y2: m.t + ph, stroke: "var(--axis)", "stroke-width": 1 }));
+    tip.textContent = "";
+    tip.append(el("div", { class: "t" }, fmtFull.format(t * 1000) + " IST"));
+    series.forEach(s => {
+      const p = s.pts.find(q => q[0] === t);
+      if (p) hover.append(sv("circle", { cx: x(t), cy: y(p[1]), r: 4, fill: slotColor(s.slot),
+        stroke: "var(--surface-1)", "stroke-width": 2 }));
+      const row = el("div", { class: "row" });
+      const k = el("span", { class: "key" }); k.style.background = slotColor(s.slot);
+      row.append(k, el("b", null, p ? num(p[1], decimals) + " " + unit : "—"), el("span", null, "FM" + s.id));
+      tip.append(row);
+    });
+    tip.style.display = "block";
+    const px = x(t) / W * wrap.clientWidth;
+    const left = px + 14 + tip.offsetWidth > wrap.clientWidth ? px - 14 - tip.offsetWidth : px + 14;
+    tip.style.left = Math.max(0, left) + "px";
+    tip.style.top = "8px";
+  }
+  const nearest = t => tlist.reduce((a, b) => Math.abs(b - t) < Math.abs(a - t) ? b : a, tlist[0]);
+  svg.addEventListener("pointermove", e => {
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width * W;
+    if (px < m.l || px > W - m.r || !tlist.length) return;
+    show(nearest(t0 + (px - m.l) / pw * (t1 - t0)));
+  });
+  svg.addEventListener("pointerleave", () => { state.hoverT = null; show(null); });
+  svg.addEventListener("blur", () => { state.hoverT = null; show(null); });
+  svg.addEventListener("keydown", e => {
+    if (!tlist.length || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+    e.preventDefault();
+    let i = state.hoverT == null ? tlist.length - 1 : tlist.indexOf(nearest(state.hoverT));
+    i = Math.min(tlist.length - 1, Math.max(0, i + (e.key === "ArrowRight" ? 1 : -1)));
+    show(tlist[i]);
+  });
+  if (state.hoverT != null && tlist.length) show(nearest(state.hoverT));
+
+  // legend (always present; a single series is named by the legend too) + table
+  const lg = document.getElementById("legend-" + ck);
+  lg.textContent = "";
+  series.forEach(s => {
+    const it = el("span");
+    const k = el("span", { class: "key" }); k.style.background = slotColor(s.slot);
+    it.append(k, document.createTextNode("Flowmeter " + s.id));
+    lg.append(it);
+  });
+  renderDataTable(ck, series, tlist, unit, decimals);
+}
+
+function renderDataTable(ck, series, tlist, unit, decimals) {
+  const box = document.getElementById("table-" + ck);
+  box.textContent = "";
+  const tbl = el("table");
+  const hr = el("tr");
+  hr.append(el("th", null, "Time (IST)"));
+  series.forEach(s => hr.append(el("th", { class: "num" }, "FM" + s.id + " (" + unit + ")")));
+  tbl.append(hr);
+  const maps = series.map(s => new Map(s.pts));
+  tlist.slice(-60).reverse().forEach(t => {
+    const tr = el("tr");
+    tr.append(el("td", null, fmtFull.format(t * 1000)));
+    maps.forEach(mp => tr.append(el("td", { class: "num" }, mp.has(t) ? num(mp.get(t), decimals) : "—")));
+    tbl.append(tr);
+  });
+  box.append(tlist.length ? tbl : el("div", { class: "muted" }, "No data"));
+}
+
+// ---------- limits + audit tables ----------
+function table(cols, rows) {
+  const t = el("table");
+  const hr = el("tr");
+  cols.forEach(c => hr.append(el("th", c.num ? { class: "num" } : null, c.h)));
+  t.append(hr);
+  rows.forEach(r => {
+    const tr = el("tr");
+    cols.forEach(c => tr.append(el("td", c.num ? { class: "num" } : null, c.v(r))));
+    t.append(tr);
+  });
+  return t;
+}
+const change = (o, n, unit) => (o == null ? "?" : num(o, 1)) + " → " + num(n, 1) + " " + unit;
+const when = s => s ? s.replace("T", " ").slice(0, 19) : "—";
+function groupOf(id) {
+  const g = data.groups.find(g => g.flowmeters.includes(id));
+  return g ? g.name : "—";
+}
+
+function renderTables() {
+  const lim = document.getElementById("limits");
+  lim.textContent = "";
+  lim.append(data.limits.length ? table([
+    { h: "Flowmeter", v: r => "FM" + r.flowmeter_id },
+    { h: "Group", v: r => groupOf(r.flowmeter_id) },
+    { h: "Peak flow (m³/h)", num: 1, v: r => r.max_flow > 0 ? num(r.max_flow, 1) : "off" },
+    { h: "Max volume (m³)", num: 1, v: r => r.max_volume > 0 ? num(r.max_volume, 1) : "off" },
+    { h: "Set at", v: r => when(r.received_at) },
+    { h: "By", v: r => r.changed_by || "—" },
+  ], data.limits) : el("div", { class: "muted" }, "No limit changes recorded yet."));
+
+  const au = document.getElementById("audit");
+  au.textContent = "";
+  au.append(data.audit.length ? table([
+    { h: "Received (IST)", v: r => when(r.received_at) },
+    { h: "FM", v: r => String(r.flowmeter_id) },
+    { h: "Peak flow", v: r => change(r.old_max_flow, r.max_flow, "m³/h") },
+    { h: "Max volume", v: r => change(r.old_max_volume, r.max_volume, "m³") },
+    { h: "By", v: r => r.changed_by || "—" },
+    { h: "Gateway", v: r => r.gateway_ip || "—" },
+  ], data.audit) : el("div", { class: "muted" }, "No limit changes recorded yet."));
+}
+
+// ---------- load + render ----------
+function setConn(ok, text) {
+  const c = document.getElementById("conn");
+  c.className = "conn " + (ok ? "ok" : "bad");
+  c.lastElementChild.textContent = text;
+}
+function render() {
+  const secs = sections();
+  // Rebuild the section skeleton only when the grouping changed, so open
+  // data tables and hover state survive the 3 s refresh.
+  const sig = JSON.stringify(secs.map(s => [s.key, s.name, s.ids]));
+  if (sig !== layoutSig) { buildLayout(secs); layoutSig = sig; }
+  const live = Object.fromEntries(data.live.map(m => [m.id, m]));
+  const lims = Object.fromEntries(data.limits.map(l => [l.flowmeter_id, l]));
+  secs.forEach(sec => renderSection(sec, live, lims));
+  renderTables();
+  document.getElementById("updated").textContent =
+    "Updated " + fmtTimeS.format(data.server_time * 1000) + " IST";
+}
+let busy = false;
+async function load() {
+  if (busy) return;
+  busy = true;
+  try {
+    const r = await fetch("/api/dashboard?range=" + range, { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    data = await r.json();
+    setConn(true, "Server online");
+    render();
+  } catch (e) {
+    setConn(false, "Server unreachable");     // keep the last frame on screen
+  } finally {
+    busy = false;
+  }
+}
+
+// ---------- Manage groups dialog ----------
+const dlg = document.getElementById("dlg");
+let draft = null;      // { groups:[{id,name,origName,origIds}], alloc: Map(fm -> groupKey), deleted:[ids] }
+let tmpKey = 0;
+
+function openDialog() {
+  if (!data) return;
+  draft = { groups: data.groups.map(g => ({ key: "g" + g.id, id: g.id, name: g.name,
+                                             origName: g.name, origIds: g.flowmeters.join(",") })),
+            alloc: new Map(), deleted: [] };
+  const ids = new Set([...data.live.map(m => m.id), ...data.groups.flatMap(g => g.flowmeters)]);
+  for (let i = 1; i <= 9; i++) ids.add(i);
+  [...ids].sort((a, b) => a - b).forEach(id => {
+    const g = data.groups.find(g => g.flowmeters.includes(id));
+    draft.alloc.set(id, g ? "g" + g.id : "");
+  });
+  document.getElementById("dlg-err").textContent = "";
+  drawDialog();
+  dlg.showModal();
+}
+
+function drawDialog() {
+  const gl = document.getElementById("dlg-groups");
+  gl.textContent = "";
+  if (!draft.groups.length) gl.append(el("div", { class: "muted", style: "margin-bottom:6px" }, "No groups."));
+  draft.groups.forEach(g => {
+    const row = el("div", { class: "grp-row" });
+    const inp = el("input", { maxlength: "40", "aria-label": "Group name" });
+    inp.value = g.name;
+    inp.oninput = () => { g.name = inp.value; drawAlloc(); };
+    const del = el("button", { type: "button", class: "danger" }, "Delete");
+    del.onclick = () => {
+      if (g.id != null) draft.deleted.push(g.id);
+      draft.groups = draft.groups.filter(x => x !== g);
+      draft.alloc.forEach((v, k) => { if (v === g.key) draft.alloc.set(k, ""); });
+      drawDialog();
+    };
+    const n = [...draft.alloc.values()].filter(v => v === g.key).length;
+    row.append(inp, el("span", { class: "muted", style: "min-width:90px" }, n + " flowmeter" + (n === 1 ? "" : "s")), del);
+    gl.append(row);
+  });
+  drawAlloc();
+}
+
+function drawAlloc() {
+  const al = document.getElementById("dlg-alloc");
+  al.textContent = "";
+  draft.alloc.forEach((gkey, id) => {
+    const lab = el("label");
+    const sel = el("select", { "aria-label": "Group of flowmeter " + id });
+    sel.append(el("option", { value: "" }, "— none —"));
+    draft.groups.forEach(g => {
+      const o = el("option", { value: g.key }, g.name || "(unnamed)");
+      if (g.key === gkey) o.selected = true;
+      sel.append(o);
+    });
+    sel.onchange = () => { draft.alloc.set(id, sel.value); drawDialog(); };
+    lab.append(el("span", null, "FM" + id), sel);
+    al.append(lab);
+  });
+}
+
+document.getElementById("add-group").onclick = () => {
+  const inp = document.getElementById("new-group");
+  const name = inp.value.trim();
+  if (!name) return;
+  draft.groups.push({ key: "n" + (++tmpKey), id: null, name, origName: null, origIds: null });
+  inp.value = "";
+  drawDialog();
+};
+document.getElementById("add-fm").onclick = () => {
+  const inp = document.getElementById("new-fm");
+  const id = Number(inp.value);
+  if (!Number.isInteger(id) || id < 1 || id > 255) return;
+  if (!draft.alloc.has(id)) draft.alloc.set(id, "");
+  draft.alloc = new Map([...draft.alloc].sort((a, b) => a[0] - b[0]));
+  inp.value = "";
+  drawAlloc();
+};
+
+async function api(method, url, body) {
+  const r = await fetch(url, { method, headers: { "Content-Type": "application/json" },
+                               body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || "HTTP " + r.status);
+  return j;
+}
+
+document.getElementById("dlg-save").onclick = async () => {
+  const err = document.getElementById("dlg-err");
+  err.textContent = "";
+  const names = draft.groups.map(g => g.name.trim());
+  if (names.some(n => !n)) { err.textContent = "Every group needs a name."; return; }
+  if (new Set(names.map(n => n.toLowerCase())).size !== names.length) { err.textContent = "Group names must be different."; return; }
+  const members = g => [...draft.alloc].filter(([, k]) => k === g.key).map(([id]) => id);
+  const big = draft.groups.find(g => members(g).length > MAX_GROUP);
+  if (big) { err.textContent = `“${big.name}” has more than ${MAX_GROUP} flowmeters.`; return; }
+
+  const btn = document.getElementById("dlg-save");
+  btn.disabled = true;
+  try {
+    for (const id of draft.deleted) await api("DELETE", "/api/groups/" + id);
+    // Free renamed names first would need ordering; sequential saves are fine
+    // because a flowmeter is moved by whichever group claims it.
+    for (const g of draft.groups) {
+      const body = { name: g.name.trim(), flowmeters: members(g) };
+      if (g.id == null) await api("POST", "/api/groups", body);
+      else if (body.name !== g.origName || body.flowmeters.join(",") !== g.origIds)
+        await api("PUT", "/api/groups/" + g.id, body);
+    }
+    dlg.close();
+  } catch (e) {
+    err.textContent = "Not saved: " + e.message;
+  } finally {
+    btn.disabled = false;
+    load();
+  }
+};
+document.getElementById("manage").onclick = openDialog;
+document.getElementById("dlg-close").onclick = () => dlg.close();
+document.getElementById("dlg-cancel").onclick = () => dlg.close();
+
+let resizeTimer;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => { if (data) { layoutSig = ""; render(); } }, 150);
+});
+load();
+setInterval(load, POLL_MS);
+</script>
+</body>
+</html>

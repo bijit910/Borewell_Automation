@@ -42,8 +42,10 @@
     WT32 GPIO5  RXD2 <- Waveshare WT32_HARDWARE_TX
     GND              -> GND
 
-  ESP8266 threshold output:
-    Waveshare GPIO6 (hardware-UART2 TX) -> ESP8266 GPIO14/D5 (software RX)
+  ESP8266 interlock output:
+    Waveshare GPIO6 (hardware-UART2 TX) -> ESP8266 D3/GPIO0 (software RX)
+    Interlock per flowmeter: flow > max_flow OR volume > max_volume, limits
+    from /LIMITS.CFG on the SD card, changed live from the WT32 web page.
     Common GND                           -> ESP8266 GND
 
   SD:
@@ -55,9 +57,10 @@
 
   Packet from WT32:
     FLOW,<timestamp>,F1,F2,F3,F4,F5,<status>
-    F1 = flow value, F4 = sequence, F5 = flowmeter id (1..5, 0 = control)
+    F1 = flow, F2 = volume, F3 = utc, F4 = sequence,
+    F5 = flowmeter id (5..9, 0 = control)
 
-  STATUS=0: store the flow packet in DATALOG.CSV with Sent=0.
+  STATUS=0: store the flow + volume packet in DATALOG.CSV with Sent=0.
   STATUS=1: on 0 -> 1 only, replay unsent rows to the WT32 one at a time and
             mark Sent=1 only after the WT32 acknowledges the Flask POST.
 */
@@ -88,7 +91,16 @@ HardwareSerial ThresholdSerial(2);
 
 // ---------------- Dashboard configuration ----------------
 
+// Flowmeter IDs shown on this HMI: FIRST_FM_ID .. FIRST_FM_ID + NUM_SENSORS - 1.
+// Real IDs are used on the UART, in LIMITS.CFG and DATALOG.CSV; card i and
+// relay i (ESP8266) belong to ID FIRST_FM_ID + i.
+#define FIRST_FM_ID          5
 #define NUM_SENSORS          5
+
+// Card / array index of a flowmeter ID, -1 if not on this panel.
+// Macro, not a function: Arduino puts its generated prototypes before the
+// first function, which must stay below the struct definitions.
+#define fmIndex(id) (((id) >= FIRST_FM_ID && (id) < FIRST_FM_ID + NUM_SENSORS) ? (int)(id) - FIRST_FM_ID : -1)
 
 #define UI_POLL_MS           100      // display task polling interval
 #define UI_FORCE_REFRESH_MS  0UL      // 0 = never; else repaint ALL fields this often (ms)
@@ -237,9 +249,10 @@ void uiPublishPacket(uint8_t flowmeterId, float flow, float total, int status)
   shared_ui.internet_status = (status == 1) ? 1 : 0;
   shared_ui.packet_count++;
 
-  if (flowmeterId >= 1 && flowmeterId <= NUM_SENSORS)
+  int k = fmIndex(flowmeterId);
+  if (k >= 0)
   {
-    FlowMeterData &m = shared_ui.sensors[flowmeterId - 1];
+    FlowMeterData &m = shared_ui.sensors[k];
     m.has_data   = true;
     m.last_rx_ms = now;
     m.flow_rate  = flow;
@@ -393,48 +406,225 @@ int lastInternetStatus = -1;
 bool sdReady = false;
 
 // ------------------------------------------------------------
-// ESP8266 threshold-code state
+// INTERLOCK LIMITS (per flowmeter, stored on SD in /LIMITS.CFG)
 //
-// issueMask bit 0 = FM5, bit 1 = FM4, ..., bit 4 = FM1.
-// code = (issueMask << 1) | anyIssue, producing 0, 3, 5, 7, 9, ...
-static const float FLOW_THRESHOLD = 25.0f;
-uint8_t thresholdIssueMask = 0;
-int lastThresholdCode = -1;
+//   id,max_flow,max_volume        e.g.  1,25.000,5000.000
+//
+// A flowmeter is in interlock when flow > max_flow OR volume > max_volume.
+// A limit of 0 disables that check. Limits are changed from the WT32 web
+// page/API:  WT32 -> "LIMIT,<id>,<max_flow>,<max_volume>"
+//            HMI  -> "LIMIT_OK,<id>,<max_flow>,<max_volume>" (saved + applied)
+//                 or "LIMIT_ERR,<id>,<reason>"
+//            WT32 -> "LIMITS?"   HMI -> "LIMITS,<id>,<max_flow>,<max_volume>" x5
+// ------------------------------------------------------------
 
-uint8_t thresholdBitForFlowmeter(uint8_t id)
+const char *LIMITS_FILE = "/LIMITS.CFG";
+const char *LIMITS_TEMP = "/LIMITS.TMP";
+
+#define DEFAULT_MAX_FLOW    25.0f   // the former fixed FLOW > 25 m3/h rule
+#define DEFAULT_MAX_VOLUME  0.0f    // 0 = volume check off until configured
+#define LIMIT_MAX_VALUE     1.0e9f
+
+struct InterlockLimit {
+  float max_flow;
+  float max_volume;
+};
+
+InterlockLimit limits[NUM_SENSORS];
+
+// Last flow/volume per flowmeter, so a limit change is applied immediately.
+float lastFlow[NUM_SENSORS];
+float lastVolume[NUM_SENSORS];
+bool  hasLast[NUM_SENSORS] = {false};
+uint32_t lastDataMs[NUM_SENSORS];   // millis() of the last FLOW packet per meter
+
+// Strict number parser: the whole text must be a finite number.
+bool parseLimitValue(const String &s, float &out)
 {
-  if (id < 1 || id > 5)
-    return 0;
-
-  return (uint8_t)(1U << (5 - id));
+  if (s.length() == 0)
+    return false;
+  char *end = nullptr;
+  out = strtof(s.c_str(), &end);
+  return end != nullptr && *end == '\0' && isfinite(out) &&
+         out >= 0.0f && out <= LIMIT_MAX_VALUE;
 }
 
-void updateThresholdOutput(uint8_t flowmeterId, float flow)
+bool saveLimits()
 {
-  uint8_t bit = thresholdBitForFlowmeter(flowmeterId);
-  if (bit == 0)
+  if (SD.exists(LIMITS_TEMP))
+    SD.remove(LIMITS_TEMP);
+
+  File f = SD.open(LIMITS_TEMP, FILE_WRITE);
+  if (!f)
+    return false;
+
+  f.println("id,max_flow,max_volume");
+  for (int i = 0; i < NUM_SENSORS; i++)
+    f.printf("%d,%.3f,%.3f\n", i + FIRST_FM_ID, limits[i].max_flow, limits[i].max_volume);
+  f.close();
+
+  // Write-then-rename so a power cut never leaves a half-written file.
+  SD.remove(LIMITS_FILE);
+  return SD.rename(LIMITS_TEMP, LIMITS_FILE);
+}
+
+void loadLimits()
+{
+  for (int i = 0; i < NUM_SENSORS; i++)
+  {
+    limits[i].max_flow   = DEFAULT_MAX_FLOW;
+    limits[i].max_volume = DEFAULT_MAX_VOLUME;
+  }
+
+  File f = SD.open(LIMITS_FILE, FILE_READ);
+  if (!f)
+  {
+    Serial.println("[LIMITS] No LIMITS.CFG - creating it with defaults.");
+    if (!saveLimits())
+      Serial.println("[ERROR] Cannot create LIMITS.CFG");
     return;
+  }
 
-  if (flow > FLOW_THRESHOLD)
-    thresholdIssueMask |= bit;
-  else
-    thresholdIssueMask &= (uint8_t)~bit;
+  while (f.available())
+  {
+    String line = f.readStringUntil('\n');
+    line.trim();
+    int c1 = line.indexOf(',');
+    int c2 = line.indexOf(',', c1 + 1);
+    if (c1 < 0 || c2 < 0)
+      continue;
 
-  uint8_t code = (uint8_t)((thresholdIssueMask << 1) |
-                           (thresholdIssueMask != 0 ? 1 : 0));
+    int id = line.substring(0, c1).toInt();
+    float mf, mv;
+    int k = fmIndex(id);
+    if (k < 0 ||
+        !parseLimitValue(line.substring(c1 + 1, c2), mf) ||
+        !parseLimitValue(line.substring(c2 + 1), mv))
+      continue;            // header, other panel's id or bad row: keep the default
+
+    limits[k].max_flow   = mf;
+    limits[k].max_volume = mv;
+  }
+  f.close();
+
+  for (int i = 0; i < NUM_SENSORS; i++)
+    Serial.printf("[LIMITS] FM%d max_flow=%.3f max_volume=%.3f\n",
+                  i + FIRST_FM_ID, limits[i].max_flow, limits[i].max_volume);
+}
+
+// ------------------------------------------------------------
+// ESP8266 interlock message
+//
+// One line: "X" = no flowmeter data (all off), "0" = no interlock,
+// else the interlocked relay numbers 1..5
+// (= card position: Panel 1 FM1..FM4, Panel 2 FM5..FM9), e.g. "1,2,4".
+#define THRESHOLD_RESEND_MS 5000UL   // repeat the line so a rebooted ESP8266 resyncs
+String lastThresholdCode = "";       // "" = nothing sent yet
+uint32_t lastThresholdSentMs = 0;
+
+bool flowmeterInInterlock(int i)
+{
+  const InterlockLimit &l = limits[i];
+  return hasLast[i] &&
+         ((l.max_flow   > 0.0f && lastFlow[i]   > l.max_flow) ||
+          (l.max_volume > 0.0f && lastVolume[i] > l.max_volume));
+}
+
+void sendThresholdCode(const String &code)
+{
+  ThresholdSerial.println(code);
+  ThresholdSerial.flush();
+  lastThresholdCode = code;
+  lastThresholdSentMs = millis();
+}
+
+// Re-evaluates every flowmeter against the current limits and sends the
+// code to the ESP8266 when it changed.
+void refreshThresholdOutput()
+{
+  // No meter has sent data within FLOW_STALE_MS -> "X": ESP8266 switches
+  // every relay and both lamps off.
+  bool anyData = false;
+  for (int i = 0; i < NUM_SENSORS; i++)
+    anyData |= hasLast[i] && millis() - lastDataMs[i] < FLOW_STALE_MS;
+  if (!anyData && lastThresholdCode.length() == 0)
+    return;   // never had data: send nothing, lamps already off
+
+  String code = anyData ? "" : "X";
+  for (int i = 0; anyData && i < NUM_SENSORS; i++)
+    if (flowmeterInInterlock(i))
+    {
+      if (code.length()) code += ',';
+      code += String(i + 1);           // relay 1..5 = card 1..5
+    }
+  if (anyData && !code.length()) code = "0";
 
   // Do not repeat the same sequence. ESP8266 keeps its previous GPIO state.
   if (code == lastThresholdCode)
     return;
 
-  ThresholdSerial.println(code);
-  ThresholdSerial.flush();
-  lastThresholdCode = code;
+  sendThresholdCode(code);
+  Serial.printf("[ESP8266] interlock: %s\n", code.c_str());
+}
 
-  Serial.printf(
-    "[ESP8266] threshold code=%u issueMask=%u FM%u flow=%.2f\n",
-    code, thresholdIssueMask, flowmeterId, flow
-  );
+void updateThresholdOutput(uint8_t flowmeterId, float flow, float volume)
+{
+  int k = fmIndex(flowmeterId);
+  if (k < 0)
+    return;   // id 0 = control packet, or not on this panel
+
+  lastFlow[k]   = flow;
+  lastVolume[k] = volume;
+  hasLast[k]    = true;
+  lastDataMs[k] = millis();
+  refreshThresholdOutput();
+}
+
+// "LIMIT,<id>,<max_flow>,<max_volume>" from the WT32 web page/API.
+void handleLimitCommand(const String &line)
+{
+  int c1 = line.indexOf(',');
+  int c2 = line.indexOf(',', c1 + 1);
+  int c3 = line.indexOf(',', c2 + 1);
+  int id = (c1 >= 0 && c2 > c1) ? line.substring(c1 + 1, c2).toInt() : 0;
+  float mf, mv;
+
+  int k = fmIndex(id);
+  if (k < 0 || c3 < 0 ||
+      !parseLimitValue(line.substring(c2 + 1, c3), mf) ||
+      !parseLimitValue(line.substring(c3 + 1), mv))
+  {
+    WT32Serial.printf("LIMIT_ERR,%d,BAD_VALUE\n", id);
+    Serial.print("[LIMITS] Rejected: ");
+    Serial.println(line);
+    return;
+  }
+
+  InterlockLimit previous = limits[k];
+  limits[k].max_flow   = mf;
+  limits[k].max_volume = mv;
+
+  if (!sdReady || !saveLimits())
+  {
+    limits[k] = previous;               // not stored -> not applied
+    WT32Serial.printf("LIMIT_ERR,%d,SD_WRITE\n", id);
+    Serial.println("[ERROR] LIMITS.CFG write failed; limit unchanged.");
+    return;
+  }
+
+  // Takes effect immediately, using the last flow/volume of every meter.
+  refreshThresholdOutput();
+
+  WT32Serial.printf("LIMIT_OK,%d,%.3f,%.3f\n", id, mf, mv);
+  Serial.printf("[LIMITS] FM%d set: max_flow=%.3f max_volume=%.3f (saved)\n",
+                id, mf, mv);
+}
+
+void sendAllLimits()
+{
+  for (int i = 0; i < NUM_SENSORS; i++)
+    WT32Serial.printf("LIMITS,%d,%.3f,%.3f\n",
+                      i + FIRST_FM_ID, limits[i].max_flow, limits[i].max_volume);
 }
 
 // ============================================================
@@ -567,6 +757,7 @@ int countUnsentRecords()
 }
 
 void handleFlowPacket(const String &line);
+void handleWT32Line(const String &line);
 
 bool waitForWT32Reply(uint8_t expectedId, uint32_t expectedSeq,
                       uint32_t timeoutMs = 5000)
@@ -602,12 +793,12 @@ bool waitForWT32Reply(uint8_t expectedId, uint32_t expectedSeq,
           Serial.println(line);
           return false;
         }
-        else if (line.startsWith("FLOW,"))
+        else if (line.length() > 0)
         {
-          // Live WT32 samples may arrive while replay is in progress.
-          // Process them without interrupting the current replay record.
-          // (This also keeps the dashboard updating during a replay.)
-          handleFlowPacket(line);
+          // Live WT32 samples and limit changes may arrive while replay is
+          // in progress. Process them without interrupting the current
+          // replay record (keeps the dashboard and interlock up to date).
+          handleWT32Line(line);
         }
 
         line = "";
@@ -806,13 +997,14 @@ void handleFlowPacket(const String &line)
   Serial.print("[FLOW RX] ");
   Serial.println(line);
 
-  // F1 is the flow value and F5 is the flowmeter ID in the WT32 mapping.
-  // The status-1 control packet uses id 0 and is ignored by this calculation.
+  // F1 = flow, F2 = volume (as read by the flowmeter totalizer; the HMI no
+  // longer derives volume itself) and F5 = flowmeter ID in the WT32 mapping.
+  // The status-1 control packet uses id 0 and is ignored by the interlock.
   uint8_t flowmeterId = (uint8_t)f5.toInt();
-  updateThresholdOutput(flowmeterId, f1.toFloat());
+  updateThresholdOutput(flowmeterId, f1.toFloat(), f2.toFloat());
 
   // Publish to the dashboard. Every valid packet counts (status 0 or 1);
-  // id 0 only refreshes the link/internet state, ids 1..5 update a card.
+  // id 0 only refreshes the link/internet state, this panel's ids update a card.
   if (status == "0" || status == "1")
   {
     float total = NAN;
@@ -867,6 +1059,16 @@ void handleFlowPacket(const String &line)
 // UART PROCESSING
 // ============================================================
 
+void handleWT32Line(const String &line)
+{
+  if (line.startsWith("LIMIT,"))
+    handleLimitCommand(line);
+  else if (line == "LIMITS?")
+    sendAllLimits();
+  else
+    handleFlowPacket(line);
+}
+
 void processWT32UART()
 {
   while (WT32Serial.available())
@@ -879,7 +1081,7 @@ void processWT32UART()
 
       if (uartLine.length() > 0)
       {
-        handleFlowPacket(uartLine);
+        handleWT32Line(uartLine);
       }
 
       uartLine = "";
@@ -1050,7 +1252,7 @@ static void ui_draw_qr(int16_t bx, int16_t by)
 static void ui_draw_header_static()
 {
   gfx->fillRect(0, 0, LCD_WIDTH, 50, COL_DKBLUE);
-  draw_text(15, 15, 2, COL_WHITE, COL_DKBLUE, "Unit 1 - Flowmeters 1-5");
+  draw_text(15, 15, 2, COL_WHITE, COL_DKBLUE, "Unit 2 - Flowmeters 5-9");
 }
 
 static void ui_draw_footer_static()
@@ -1070,7 +1272,7 @@ static void ui_draw_cards_static()
     draw_rounded_panel(x, y, CARD_W, CARD_H, COL_PANEL, COL_PANEL_LT);
 
     char title[24];
-    snprintf(title, sizeof(title), "Flowmeter %d", i + 1);
+    snprintf(title, sizeof(title), "Flowmeter %d", i + FIRST_FM_ID);
     draw_text(x + 15, y + 12, 2, COL_WHITE, COL_PANEL, title);
     draw_text(x + 15, y + 42,  1, COL_GREY, COL_PANEL, "FLOW RATE");
     draw_text(x + 15, y + 82,  1, COL_GREY, COL_PANEL, "TOTAL FLOW");
@@ -1411,6 +1613,7 @@ void setup()
   }
 
   createLogFileIfNeeded();
+  loadLimits();
 
   // GPIO8/GPIO9 were used by Wire for CH422G/SD initialization. No further
   // I2C transactions are needed after setup (the CH422G latches its outputs),
@@ -1437,15 +1640,10 @@ void setup()
     -1,
     THRESHOLD_HARDWARE_TX
   );
-  Serial.println("[ESP8266] GPIO6 hardware UART2 TX -> GPIO14/D5 software RX @ 9600 baud");
+  Serial.println("[ESP8266] GPIO6 hardware UART2 TX -> D3/GPIO0 software RX @ 9600 baud");
 
-  // Send startup synchronization after initialization. Keep the live state
-  // unsynchronized so the first FLOW packet sends its current code once,
-  // including code 0 when all flowmeters are below the threshold.
-  ThresholdSerial.println(0);
-  ThresholdSerial.flush();
-  lastThresholdCode = -1;
-  Serial.println("[ESP8266] Startup threshold code 0 sent.");
+  // Nothing is sent until the first FLOW packet, so both lamps stay off
+  // until flowmeter data exists.
 
   // Start the dashboard last. From here on only TaskDisplay draws.
   if (displayReady)
@@ -1464,5 +1662,19 @@ void setup()
 void loop()
 {
   processWT32UART();
+
+  // Repeat the current code so a restarted ESP8266 gets its relay state back.
+  // Once a second: catch "all flowmeters stopped" (sends X), and repeat the
+  // current line every THRESHOLD_RESEND_MS so a rebooted ESP8266 resyncs.
+  static uint32_t lastCheckMs = 0;
+  if (millis() - lastCheckMs >= 1000)
+  {
+    lastCheckMs = millis();
+    refreshThresholdOutput();
+    if (lastThresholdCode.length() &&
+        millis() - lastThresholdSentMs >= THRESHOLD_RESEND_MS)
+      sendThresholdCode(lastThresholdCode);
+  }
+
   delay(1);   // yield; at 115200 baud the 4 KB RX buffer is never at risk
 }
