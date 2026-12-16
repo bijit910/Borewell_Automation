@@ -12,7 +12,7 @@
  *     Panel 2 FM5  FM6  FM7  FM8  FM9
  *   D3 = data from Waveshare HMI (input)
  *   D7 = RED pilot lamp relay  (any flowmeter in interlock)
- *   D8 = GREEN pilot lamp relay (no flowmeter in interlock)
+ *   D6 = GREEN pilot lamp relay (no flowmeter in interlock)
  *
  * All outputs drive LOW-LEVEL-TRIGGER relay modules: LOW = relay ON.
  * A flowmeter relay is switched ON while that flowmeter is over its limit.
@@ -21,9 +21,6 @@
  * Boot-strap pins - check the hardware:
  *   D3/GPIO0 and D4/GPIO2 must be HIGH at power-up (idle UART line / relay
  *   input are high, so this is normally fine).
- *   D8/GPIO15 must be LOW at power-up. If the relay module's input pulls D8
- *   high the ESP8266 will not boot; drive that relay through a transistor
- *   or move the green lamp to another pin.
  *
  * Received line (one per change, repeated every 5 s):
  *     "X"       no flowmeter data -> every relay and both lamps OFF
@@ -42,7 +39,7 @@ static const uint32_t WAVESHARE_BAUD   = 9600;
 static const uint8_t NUM_RELAYS = 5;           // Panel 1 never sends 5
 static const uint8_t FM_RELAY_PIN[5] = {D0, D1, D2, D4, D5};
 static const uint8_t RED_LAMP_PIN   = D7;
-static const uint8_t GREEN_LAMP_PIN = D8;
+static const uint8_t GREEN_LAMP_PIN = D6;
 
 #define RELAY_ON  LOW                          // low-level trigger relays
 #define RELAY_OFF HIGH
