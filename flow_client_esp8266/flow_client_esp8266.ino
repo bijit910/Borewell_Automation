@@ -3,9 +3,11 @@
  * ---------------------------------------------------------------------------
  * Data source (settings web page, factory default DEF_USE_MAX485):
  * Modbus (1)     : flow + volume are READ from the flowmeter(s) over Modbus RTU
- *                  through a MAX485 (MagFlow 2400 manual, Appendix 5 -
- *                  addresses are HEX: flow rate float @0x2001, total =
- *                  integer long @0x2007 + fraction float @0x2009,
+ *                  through a MAX485 (MagFlow 2400 manual, Appendix 5; the
+ *                  manual's 2001/2007/2009 are PLC style = real address + 1).
+ *                  Real addresses, holding registers, 32-bit values are
+ *                  LOW WORD FIRST: flow rate float @2000 (0x07D0), total =
+ *                  integer long @2006 (0x07D6) + fraction float @2008 (0x07D8),
  *                  flow unit code @0x0000, total unit code @0x0010).
  * Simulator (0)  : SIMULATOR - flow + volume are generated on the board
  *                  (port of flow_client_threshold_10s.py, PC / Tkinter).
@@ -75,17 +77,17 @@ static Print* LOG = &Serial;   // log output; -> Serial1 (D4) in MAX485 mode
 #define MODBUS_GAP_MS     100     // idle gap before every Modbus request (as in 01/02 sketches)
 #define REG_FLOW_UNIT     0x0000  // int, index into FLOW_RATE_UNITS
 #define REG_TOTAL_UNIT    0x0010  // int, index into TOTAL_FLOW_UNITS
-// MagFlow 2400 manual Appendix 5: "the start address data is 16 binary" (hex).
-// ponytail: 01/02 test sketches used decimal 2001/2009 (0x07D1/0x07D9), which
-// is not in the manual's table; if a meter answers only those, change here.
-#define REG_FLOW          0x2001  // float (2 registers), flow rate
-#define REG_TOTAL_INT     0x2007  // long  (2 registers), total flow integer part
-#define REG_TOTAL_FRAC    0x2009  // float (2 registers), total flow fractional part
+// MagFlow 2400 manual Appendix 5 lists PLC-style addresses (real + 1): flow rate 2001,
+// total integer 2007, total fraction 2009. The real protocol addresses are one lower
+// (verified by a register scan of the meter). 32-bit values are LOW WORD FIRST.
+#define REG_FLOW          2000    // 0x07D0, float (2 registers), flow rate
+#define REG_TOTAL_INT     2006    // 0x07D6, long  (2 registers), total flow integer part
+#define REG_TOTAL_FRAC    2008    // 0x07D8, float (2 registers), total flow fractional part
 
 #define NUM_METERS      1     // meters handled by this board (IDs id..id+N-1)
 
 // ---- Factory defaults (used until the web page saves its own settings)
-#define DEF_WIFI_SSID   "Confrence Room 1"
+#define DEF_WIFI_SSID   "Confrence"
 #define DEF_WIFI_PASS   "admin@4321"
 #define DEF_SLAVE_ID    8                 // flowmeter ID sent to WT32 / server
 #define DEF_MODBUS_ADDR 2                 // Modbus address of the (first) meter
@@ -274,12 +276,12 @@ static const char* TOTAL_FLOW_UNITS[] = {"L","m3","USG","kg","t"};
 static void rs485Transmit() { digitalWrite(RS485_DE_RE_PIN, HIGH); }
 static void rs485Receive()  { digitalWrite(RS485_DE_RE_PIN, LOW);  }
 
-// Same word order as registersToFloat() in 01_OnlyFlow.ino (high word first).
+// MagFlow 2400 holding registers: 32-bit values are LOW word first.
 static bool readFloat(uint16_t reg, float& out) {
   modbus.clearResponseBuffer();
   if (modbus.readHoldingRegisters(reg, 2) != modbus.ku8MBSuccess) return false;
   union { uint32_t i; float f; } u;
-  u.i = ((uint32_t)modbus.getResponseBuffer(0) << 16) | modbus.getResponseBuffer(1);
+  u.i = ((uint32_t)modbus.getResponseBuffer(1) << 16) | modbus.getResponseBuffer(0);
   out = u.f;
   return !isnan(out) && !isinf(out);
 }
@@ -290,11 +292,11 @@ static int readUnitCode(uint16_t reg) {
   return modbus.getResponseBuffer(0);
 }
 
-// Total = integer part (long @0x2007) + fractional part (float @0x2009).
-// Both are read in ONE request (0x2007..0x200A) so the parts cannot come from
+// Total = integer part (long @2006) + fractional part (float @2008).
+// Both are read in ONE request (2006..2009) so the parts cannot come from
 // either side of a rollover; meters that refuse a 4-register read get 2 reads.
 static uint32_t words32(uint8_t i) {
-  return ((uint32_t)modbus.getResponseBuffer(i) << 16) | modbus.getResponseBuffer(i + 1);
+  return ((uint32_t)modbus.getResponseBuffer(i + 1) << 16) | modbus.getResponseBuffer(i);  // low word first
 }
 static bool readTotal(float& out) {
   uint32_t ip;
