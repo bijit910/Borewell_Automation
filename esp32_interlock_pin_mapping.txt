@@ -23,6 +23,7 @@ Green pilot lamp | D26 (GPIO26) | Relay Board IN7  | No flowmeter in interlock
 HMI data input   | D16 (GPIO16) | Waveshare GPIO6  | RX2 on some boards
 
 Relay Board IN8 is not used.
+Wire both lamps to the NO contact of their relay (relay ON = lamp ON).
 
 ----------------------------------------------------------------
 2. SIGNAL WIRING

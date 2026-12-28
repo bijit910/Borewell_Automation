@@ -28,6 +28,7 @@ Reads borewell flowmeters, shows them live on a panel display and a web dashboar
 | `Panel 1/`, `Panel 2/` | WT32-ETH01, Waveshare 7" | Gateway and HMI for each panel |
 | `esp32_interlock/` | ESP32 | Relays and pilot lamps |
 | `PC_Flask_Server.py`, `dashboard.html` | PC | API, database, dashboard |
+| `wiring/` | PC | Panel drawings and their editable wire lists |
 | `tools/find_flow_clients.py` | PC | Finds the boards on the network |
 
 <details>
@@ -70,7 +71,7 @@ Reads borewell flowmeters, shows them live on a panel display and a web dashboar
 
 ## Wiring
 
-Join the grounds of all connected boards. Panel drawings: [Panel 1](BBPL_Panel_1_wiring_final.pdf), [Panel 2](BBPL_Panel_2_wiring_final.pdf). **They still show the earlier NodeMCU interlock board**, so use the table below for the ESP32.
+Join the grounds of all connected boards. Panel drawings: [Panel 1](wiring/BBPL_Panel_1_wiring_ESP32.pdf), [Panel 2](wiring/BBPL_Panel_2_wiring_ESP32.pdf). To change a wire colour, edit `wiring/panel_1_wires.csv` or `wiring/panel_2_wires.csv`, then run `python3 wiring/make_drawings.py` (needs matplotlib).
 
 **Interlock board** ([full pin mapping](esp32_interlock_pin_mapping.txt))
 
