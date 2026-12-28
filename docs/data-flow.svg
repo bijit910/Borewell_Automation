@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 380" role="img" aria-label="Data flow: flowmeter to flow client to WT32 gateway to HMI to ESP32 interlock; flow client and WT32 post to the PC server">
+  <style>
+    text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-anchor:middle}
+    .box{fill:#0d2c42;stroke:#3c8fb0;stroke-width:2}
+    .t{font-size:20px;font-weight:600;fill:#fff}.s{font-size:15px;fill:#a9d3e3}
+    .l{font-size:15px;fill:#ffd479}
+    .line{fill:none;stroke:#35b6e6;stroke-width:4;stroke-linecap:round;stroke-dasharray:2 12;animation:go 1s linear infinite}
+    .g{animation:pulse 2s ease-in-out infinite}
+    @keyframes go{to{stroke-dashoffset:-14}}
+    @keyframes pulse{50%{opacity:.35}}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+  <rect width="1240" height="380" rx="20" fill="#071a2c"/>
+  <rect class="box" x="275" y="36" width="440" height="84" rx="14"/>
+  <text class="t" x="495" y="72">PC server</text><text class="s" x="495" y="98">SQLite + web dashboard</text>
+  <path class="line" d="M370 232V126M620 232V126M221 285H269M471 285H519M721 285H769M971 285H1019"/>
+  <text class="l" x="306" y="184">HTTP live</text><text class="l" x="722" y="184">HTTP replay + limits</text>
+  <text class="l" x="245" y="268">RS-485</text><text class="l" x="495" y="268">UDP</text>
+  <text class="l" x="745" y="268">UART</text><text class="l" x="995" y="268">UART</text>
+  <g><rect class="box" x="25" y="238" width="190" height="94" rx="14"/><text class="t" x="120" y="278">Flowmeter</text><text class="s" x="120" y="304">MagFlow 2400</text></g>
+  <g><rect class="box" x="275" y="238" width="190" height="94" rx="14"/><text class="t" x="370" y="278">Flow client</text><text class="s" x="370" y="304">ESP8266, Wi-Fi</text></g>
+  <g><rect class="box" x="525" y="238" width="190" height="94" rx="14"/><text class="t" x="620" y="278">Gateway</text><text class="s" x="620" y="304">WT32-ETH01</text></g>
+  <g><rect class="box" x="775" y="238" width="190" height="94" rx="14"/><text class="t" x="870" y="278">HMI</text><text class="s" x="870" y="304">7-inch LCD + SD card</text></g>
+  <g><rect class="box" x="1025" y="238" width="190" height="94" rx="14"/><text class="t" x="1120" y="278">Interlock</text><text class="s" x="1120" y="304">ESP32, relays, lamps</text></g>
+  <circle class="g" cx="1194" cy="256" r="6" fill="#3ddc84"/>
+</svg>

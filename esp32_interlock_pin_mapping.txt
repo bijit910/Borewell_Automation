@@ -1,0 +1,56 @@
+================================================================
+ESP32 INTERLOCK - 5 FLOWMETER RELAYS + 2 PILOT LAMPS PIN MAPPING
+================================================================
+
+Sketch     : esp32_interlock/esp32_interlock.ino
+Board      : ESP32 DevKit (ESP32-WROOM-32), "ESP32 Dev Module"
+Relay type : Active-LOW (LOW / 0V = Relay ON, HIGH / 3.3V = Relay OFF)
+HMI data   : 9600 baud, 8N1, hardware UART2, receive only
+USB log    : 115200 baud
+
+----------------------------------------------------------------
+1. ESP32 PINOUT
+----------------------------------------------------------------
+Function         | ESP32 Pin    | Connects To      | Panel 1 | Panel 2
+-----------------|--------------|------------------|---------|--------
+Relay 1          | D23 (GPIO23) | Relay Board IN1  | FM1     | FM5
+Relay 2          | D22 (GPIO22) | Relay Board IN2  | FM2     | FM6
+Relay 3          | D21 (GPIO21) | Relay Board IN3  | FM3     | FM7
+Relay 4          | D19 (GPIO19) | Relay Board IN4  | FM4     | FM8
+Relay 5          | D18 (GPIO18) | Relay Board IN5  | unused  | FM9
+Red pilot lamp   | D25 (GPIO25) | Relay Board IN6  | Any flowmeter in interlock
+Green pilot lamp | D26 (GPIO26) | Relay Board IN7  | No flowmeter in interlock
+HMI data input   | D16 (GPIO16) | Waveshare GPIO6  | RX2 on some boards
+
+Relay Board IN8 is not used.
+
+----------------------------------------------------------------
+2. SIGNAL WIRING
+----------------------------------------------------------------
+- Waveshare ESP32-S3 GPIO6 (UART2 TX) -> ESP32 D16 (GPIO16)
+- Waveshare ESP32-S3 GND              -> ESP32 GND [REQUIRED]
+
+----------------------------------------------------------------
+3. POWER WIRING (relay board with JD-VCC jumper)
+----------------------------------------------------------------
+- REMOVE the VCC / JD-VCC jumper before connecting external 5V.
+  With the jumper on, 5V reaches the ESP32 3V3 pin and can damage it.
+- Relay Board VCC     -> ESP32 3V3
+- Relay Board JD-VCC  -> External 5V supply (+)
+- Relay Board GND     -> External 5V supply (-) and ESP32 GND
+- Up to 6 relays can be ON together (5 flowmeters + red lamp).
+
+----------------------------------------------------------------
+4. DATA RECEIVED FROM HMI
+----------------------------------------------------------------
+Line    | Meaning              | Flowmeter relays  | Red | Green
+--------|----------------------|-------------------|-----|------
+X       | No flowmeter data    | All OFF           | OFF | OFF
+0       | No interlock         | All OFF           | OFF | ON
+1,2,4   | Relays 1, 2, 4 trip  | 1, 2, 4 ON        | ON  | OFF
+
+- Numbers are relay numbers 1..5, not flowmeter IDs.
+- Invalid lines are ignored; outputs do not change.
+- All outputs are OFF at power-up until the first line arrives.
+- If the HMI wire is lost, outputs keep their last state.
+================================================================

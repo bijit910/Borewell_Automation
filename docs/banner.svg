@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="BBPL Borewell Automation">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#071a2c"/><stop offset="1" stop-color="#0b3a53"/></linearGradient>
+    <clipPath id="card"><rect width="1200" height="300" rx="20"/></clipPath>
+    <clipPath id="pipe"><rect x="1000" y="40" width="56" height="190" rx="10"/></clipPath>
+  </defs>
+  <style>
+    text{font-family:system-ui,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}
+    .w1{animation:slide 9s linear infinite}.w2{animation:slide 14s linear infinite reverse}
+    .rise{animation:rise 1.6s linear infinite}
+    .lamp{animation:pulse 2s ease-in-out infinite}
+    @keyframes slide{to{transform:translateX(-600px)}}
+    @keyframes rise{to{transform:translateY(-48px)}}
+    @keyframes pulse{50%{opacity:.35}}
+    @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+  <g clip-path="url(#card)">
+    <rect width="1200" height="300" fill="url(#bg)"/>
+    <text x="64" y="118" font-size="54" font-weight="700" fill="#fff">BBPL Borewell Automation</text>
+    <text x="66" y="162" font-size="24" fill="#9fd8ee">Live flow and volume, interlock relays, offline logging</text>
+    <circle class="lamp" cx="76" cy="198" r="8" fill="#3ddc84"/>
+    <text x="96" y="205" font-size="20" fill="#d5eef7">9 flowmeters across 2 panels</text>
+    <rect x="1000" y="40" width="56" height="190" rx="10" fill="#0a2a40" stroke="#5fb7d6" stroke-width="3"/>
+    <g clip-path="url(#pipe)"><g class="rise" fill="none" stroke="#35b6e6" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M1014 70l14-14 14 14M1014 118l14-14 14 14M1014 166l14-14 14 14M1014 214l14-14 14 14M1014 262l14-14 14 14"/>
+    </g></g>
+    <path class="w2" fill="#1b7fa8" opacity=".55" d="M0 246q75-26 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0V300H0z"/>
+    <path class="w1" fill="#35b6e6" opacity=".75" d="M0 262q75-24 150 0t150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0 150 0V300H0z"/>
+  </g>
+</svg>

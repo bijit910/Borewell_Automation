@@ -87,9 +87,9 @@ static Print* LOG = &Serial;   // log output; -> Serial1 (D4) in MAX485 mode
 #define NUM_METERS      1     // meters handled by this board (IDs id..id+N-1)
 
 // ---- Factory defaults (used until the web page saves its own settings)
-#define DEF_WIFI_SSID   "Confrence"
-#define DEF_WIFI_PASS   "admin@4321"
-#define DEF_SLAVE_ID    8                 // flowmeter ID sent to WT32 / server
+#define DEF_WIFI_SSID   "BENGAL BEVERAGES/WTP-2.4G"
+#define DEF_WIFI_PASS   "admin@007"
+#define DEF_SLAVE_ID    5                 // flowmeter ID sent to WT32 / server
 #define DEF_MODBUS_ADDR 2                 // Modbus address of the (first) meter
 #define DEF_WT32_IP     "192.168.0.172"
 #define DEF_WT32_PORT   4210
