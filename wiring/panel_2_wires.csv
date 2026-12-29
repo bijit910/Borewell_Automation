@@ -36,11 +36,11 @@ Wire,Colour,From,To,Status
 305,Yellow,WS:GPIO6,ESP32:D16,Changed
 401,Violet,ESP32:D23,J2:1,Changed
 402,Blue,ESP32:D22,J2:2,Changed
-403,Green,ESP32:D21,J2:3,Changed
-404,Orange,ESP32:D19,J2:4,Changed
-405,Black,ESP32:D18,J2:5,New
-406,Brown,ESP32:D25,J2:6,Changed
-407,Black,ESP32:D26,J2:7,Changed
+403,Orange,ESP32:D21,J2:3,Changed
+404,Red,ESP32:D19,J2:4,Changed
+405,Brown,ESP32:D18,J2:5,New
+406,Black,ESP32:D25,J2:6,Changed
+407,Brown,ESP32:D26,J2:7,Changed
 415,Brown,J2:1,REL:IN1,New
 414,Red,J2:2,REL:IN2,Kept
 413,Orange,J2:3,REL:IN3,Kept
@@ -53,6 +53,6 @@ Wire,Colour,From,To,Status
 503,Blue,FC:D0,MAX485:DE+RE,New
 504,Red,FC:3V3,MAX485:VCC,New
 505,Black,FC:GND,MAX485:GND,New
-506,White,MAX485:A,FM:A,New
-507,Grey,MAX485:B,FM:B,New
-508,Black,MAX485:GND,FM:GND,New
+506,Blue,MAX485:A,FM:A,New
+507,Yellow,MAX485:B,FM:B,New
+508,Green,MAX485:GND,FM:GND,New
