@@ -20,7 +20,7 @@ Relay 4          | D19 (GPIO19) | Relay Board IN4  | FM4     | FM8
 Relay 5          | D18 (GPIO18) | Relay Board IN5  | unused  | FM9
 Red pilot lamp   | D25 (GPIO25) | Relay Board IN6  | Any flowmeter in interlock
 Green pilot lamp | D26 (GPIO26) | Relay Board IN7  | No flowmeter in interlock
-HMI data input   | D16 (GPIO16) | Waveshare GPIO6  | RX2 on some boards
+HMI data input   | D33 (GPIO33) | Waveshare GPIO6  | moved from D16 on 29-12-2026
 
 Relay Board IN8 is not used.
 Wire both lamps to the NO contact of their relay (relay ON = lamp ON).
@@ -28,7 +28,7 @@ Wire both lamps to the NO contact of their relay (relay ON = lamp ON).
 ----------------------------------------------------------------
 2. SIGNAL WIRING
 ----------------------------------------------------------------
-- Waveshare ESP32-S3 GPIO6 (UART2 TX) -> ESP32 D16 (GPIO16)
+- Waveshare ESP32-S3 GPIO6 (UART2 TX) -> ESP32 D33 (GPIO33)
 - Waveshare ESP32-S3 GND              -> ESP32 GND [REQUIRED]
 
 ----------------------------------------------------------------

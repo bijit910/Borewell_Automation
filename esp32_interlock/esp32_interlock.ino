@@ -4,7 +4,7 @@
  * ESP32 version of ESP8266/ESP8266.ino, same behaviour.
  * Board: ESP32 DevKit (ESP32-WROOM-32), "ESP32 Dev Module"
  *
- * Waveshare ESP32-S3 GPIO6 (TX) -> ESP32 D16 / GPIO16 (hardware UART2 RX)
+ * Waveshare ESP32-S3 GPIO6 (TX) -> ESP32 D33 / GPIO33 (hardware UART2 RX)
  * Common GND                    -> ESP32 GND
  *
  * Pin map:
@@ -15,7 +15,7 @@
  *     Panel 2 FM5  FM6  FM7  FM8  FM9
  *   D25 = RED pilot lamp relay   (any flowmeter in interlock)
  *   D26 = GREEN pilot lamp relay (no flowmeter in interlock)
- *   D16 = data from Waveshare HMI (input)
+ *   D33 = data from Waveshare HMI (input)
  *
  * All outputs drive LOW-LEVEL-TRIGGER relay modules: LOW = relay ON.
  * A flowmeter relay is switched ON while that flowmeter is over its limit.
@@ -33,7 +33,7 @@
 #include <Arduino.h>
 #include <driver/gpio.h>
 
-static const uint8_t  WAVESHARE_RX_PIN = 16;   // D16
+static const uint8_t  WAVESHARE_RX_PIN = 33;   // D33
 static const uint32_t WAVESHARE_BAUD   = 9600;
 
 static const uint8_t NUM_RELAYS = 5;           // Panel 1 never sends 5
@@ -133,7 +133,7 @@ void setup()
   Serial.println();
   Serial.printf("ESP32 interlock relay driver ready (%u relays)\n",
                 (unsigned)NUM_RELAYS);
-  Serial.println("Input: Waveshare GPIO6 -> D16/GPIO16 UART2 RX @ 9600");
+  Serial.println("Input: Waveshare GPIO6 -> D33/GPIO33 UART2 RX @ 9600");
 }
 
 void loop()

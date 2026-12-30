@@ -33,7 +33,7 @@ Wire,Colour,From,To,Status
 302,Brown,WT32:IO5,J1:2,Kept
 303,Yellow,J1:1,WS:RX,Kept
 304,Grey,J1:2,WS:TX,Kept
-305,Yellow,WS:GPIO6,ESP32:D16,Changed
+305,Yellow,WS:GPIO6,ESP32:D33,Changed
 401,Violet,ESP32:D23,J2:1,Changed
 402,Blue,ESP32:D22,J2:2,Changed
 403,Orange,ESP32:D21,J2:3,Changed

@@ -4,7 +4,7 @@
  * Sends what you type in the serial monitor to the ESP32, in the same format
  * as the Waveshare HMI (9600 baud, repeated every 5 s).
  *
- *   NodeMCU D6  -> ESP32 D16
+ *   NodeMCU D6  -> ESP32 D33
  *   NodeMCU GND -> ESP32 GND
  *
  * Serial monitor, 115200 baud:

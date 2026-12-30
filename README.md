@@ -84,7 +84,7 @@ Join the grounds of all connected boards. Panel drawings: [Panel 1](wiring/BBPL_
 | D18 | Relay 5 | – | FM9 |
 | D25 | Red lamp relay | Any interlock | Any interlock |
 | D26 | Green lamp relay | No interlock | No interlock |
-| D16 | HMI GPIO6 | Data in | Data in |
+| D33 | HMI GPIO6 | Data in | Data in |
 
 > [!WARNING]
 > Remove the relay board's `JD-VCC` jumper before connecting an external 5 V supply, or 5 V can reach the ESP32.
